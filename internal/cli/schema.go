@@ -13,7 +13,6 @@ import (
 	apischema "github.com/mondaycom/mcli/internal/api/schema"
 	"github.com/mondaycom/mcli/internal/config"
 	"github.com/mondaycom/mcli/internal/errs"
-	"github.com/mondaycom/mcli/internal/secrets"
 	rawschema "github.com/mondaycom/mcli/schema"
 )
 
@@ -146,26 +145,17 @@ func warnIfSchemaStale(cmd *cobra.Command) {
 		st.Source, st.AgeDays)
 }
 
-// resolveAPIToken resolves the API token with the standard precedence:
-// --token flag, then MONDAY_API_TOKEN, then the configured secret store.
-func resolveAPIToken(cfg config.Config) (config.APIToken, error) {
-	var store config.Store
-	if cfg.SecretStore != "" {
-		st, openErr := secrets.Open(cfg.SecretStore, resolveConfigDir())
-		if openErr != nil {
-			return "", openErr
-		}
-		store = st
-	}
-	return config.ResolveToken(cfg, globals.Token, store)
-}
-
 // fetchAndCacheSchema introspects the live schema for apiVersion, writes it to the
 // local cache and busts the in-memory cache so the new SDL takes effect
 // immediately. It is the single implementation shared by 'mcli schema refresh' and
 // 'mcli config set api-version'.
 func fetchAndCacheSchema(ctx context.Context, cfg config.Config, apiVersion string, token config.APIToken) (string, error) {
-	sdl, err := apischema.FetchSchema(ctx, token, config.ResolveEndpoint(cfg), apiVersion)
+	cfg.APIVersion = apiVersion
+	client, err := authenticatedHTTPClient(cfg)
+	if err != nil {
+		return "", err
+	}
+	sdl, err := apischema.FetchSchemaWithClient(ctx, token, config.ResolveEndpoint(cfg), apiVersion, client)
 	if err != nil {
 		return "", err
 	}

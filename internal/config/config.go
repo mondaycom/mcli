@@ -100,8 +100,21 @@ func Save(path string, cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return fmt.Errorf("write config %s: %w", path, err)
+	f, err := os.CreateTemp(dir, ".config-*")
+	if err != nil {
+		return fmt.Errorf("create config: %w", err)
+	}
+	tmp := f.Name()
+	defer func() { _ = os.Remove(tmp) }()
+	if _, err = f.Write(data); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("write config: %w", err)
+	}
+	if err = f.Close(); err != nil {
+		return fmt.Errorf("close config: %w", err)
+	}
+	if err = os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("replace config: %w", err)
 	}
 	return nil
 }

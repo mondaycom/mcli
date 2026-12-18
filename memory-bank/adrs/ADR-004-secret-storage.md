@@ -117,3 +117,38 @@ type Store interface {
 
 ---
 Supersedes: none. Amends ADR-002 (token precedence updated to consult the secret store; `MCLI_PASSPHRASE` added to documented env vars).
+
+## Amendment: OAuth authorization-code login
+
+`auth login` now defaults to browser OAuth 2.1 with S256 PKCE. API-token setup
+remains available through `--token`. App IDs are supplied through `--client-id`;
+client secrets enter through `--secret-stdin`, never a flag or ordinary config.
+Subsequent login reuses securely stored app credentials. A different ID requires
+its secret again. No app identity is bundled and no client-secret environment
+variable is introduced.
+
+The existing backend payload now accepts a version-1 JSON credential record with
+method, app credentials, access/refresh tokens, expiry, and granted scopes. Legacy
+non-JSON API-token payloads remain readable. All fields remain inside the keychain
+or age encryption; a rotated token pair is stored in one backend write before
+its access token is used. Older binaries do not understand the new record format.
+
+The listener is loopback-only, binds to port zero by default, and supplies its
+assigned port in both authorization and token exchange. Explicit
+`--callback-port` supports providers requiring a registered fixed port. State,
+issuer, and PKCE bind the public callback to the active login; the server exists
+only for that login and stops after completion, cancellation, or five minutes.
+A failed login does not replace the prior credential.
+
+Shared request authentication preserves flag/environment token precedence and
+handles OAuth refresh across typed commands, raw queries, schema fetching, and
+the daemon. An OS advisory lock serializes credential changes, automatically
+releasing after process termination. File backend locks live beside encrypted
+credentials; keychain locking uses a per-user cache path because keychain storage
+is global. Credentials are reread under the lock. Refresh begins within 60 seconds
+of expiry; a 401 permits one refresh and replay, while transport failures and
+single-use OAuth code exchanges are not automatically retried.
+
+Status adds method and expiry without reading from the network. Logout continues
+to delete local secrets only. Existing keychain/file backend choices remain
+explicit; there is no silent fallback. No new third-party dependencies are needed.

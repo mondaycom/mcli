@@ -6,7 +6,8 @@ object per call, stable error codes.
 - **Output:** a single JSON object on stdout (never a stream). Errors go to stderr as `{"error":{"code":"...","message":"..."}}` and the exit code follows the code — see Errors.
 - **It never guesses.** When a command cannot tell what you meant it fails with `USAGE` and names the candidates. Read the message; do not retry the same call.
 - **Discovery:** `mcli <command> --help` for real flags · `mcli api list` for every API operation.
-- **Auth:** `--token <t>` > `MONDAY_API_TOKEN` > stored credential (`mcli auth login --token <t>`). Verify with `mcli auth status`.
+- **Auth:** `--token <t>` > `MONDAY_API_TOKEN` > stored credential. Browser setup: pipe your app secret into `mcli auth login --client-id <id> --secret-stdin`. No app ID is bundled. API-token setup: `mcli auth login --token <t>`. Verify with `mcli auth status`.
+- **OAuth setup:** a human completes browser login once; ordinary commands refresh without interaction. Login reuses the securely stored app identity. `--no-browser` prints the URL; `--callback-port 0` uses an OS-assigned port. If Monday rejects it, register a fixed localhost callback and pass `--callback-port 8765`. Never put the client secret in a flag or config file. `--no-input` rejects browser login. Logout removes local credentials only.
 - **Global flags:** `--json` / `--pretty` / `--terse` / `--csv` · `--no-input` (never prompt, fail instead) · `-v` (request metadata to stderr).
 
 ## Monday Hierarchy

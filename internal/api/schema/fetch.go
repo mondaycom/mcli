@@ -191,6 +191,11 @@ type introspDirective struct {
 // the rendered SDL string. token and apiVersion are used for authentication and
 // the API-Version header respectively.
 func FetchSchema(ctx context.Context, token config.APIToken, endpoint, apiVersion string) (string, error) {
+	return FetchSchemaWithClient(ctx, token, endpoint, apiVersion, nil)
+}
+
+// FetchSchemaWithClient permits shared OAuth refresh for CLI introspection.
+func FetchSchemaWithClient(ctx context.Context, token config.APIToken, endpoint, apiVersion string, client *http.Client) (string, error) {
 	body, err := json.Marshal(map[string]string{"query": introspectionQuery})
 	if err != nil {
 		return "", fmt.Errorf("marshal request: %w", err)
@@ -205,7 +210,9 @@ func FetchSchema(ctx context.Context, token config.APIToken, endpoint, apiVersio
 	req.Header.Set("User-Agent", "mcli/introspect")
 	req.Header.Set("API-Version", apiVersion)
 
-	client := FetchHTTPClient
+	if client == nil {
+		client = FetchHTTPClient
+	}
 	if client == nil {
 		client = &http.Client{Timeout: fetchHTTPTimeout}
 	}

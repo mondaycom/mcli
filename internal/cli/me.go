@@ -9,10 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mondaycom/mcli/internal/api/gen"
-	apigraphql "github.com/mondaycom/mcli/internal/api/graphql"
-	"github.com/mondaycom/mcli/internal/config"
 	"github.com/mondaycom/mcli/internal/errs"
-	"github.com/mondaycom/mcli/internal/secrets"
 )
 
 // newMeCmd returns the 'mcli me' command for printing current user info.
@@ -48,29 +45,11 @@ type meOutput struct {
 }
 
 func runMe(cmd *cobra.Command, _ []string) error {
-	cfgPath := resolveConfigPath()
-	cfg, err := config.Load(cfgPath)
-	if err != nil {
-		return errs.Internal("load config: %v", err)
-	}
-
-	var store config.Store
-	if cfg.SecretStore != "" {
-		st, openErr := secrets.Open(cfg.SecretStore, resolveConfigDir())
-		if openErr != nil {
-			return openErr
-		}
-		store = st
-	}
-
-	token, err := config.ResolveToken(cfg, globals.Token, store)
+	c, err := newGQLClient()
 	if err != nil {
 		return err
 	}
-
-	c := apigraphql.New(token, version)
-
-	resp, err := gen.Me(cmd.Context(), c.GQL())
+	resp, err := gen.Me(cmd.Context(), c)
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ package httpx
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"math"
@@ -26,7 +27,9 @@ const (
 // The Base field is exported to allow test code to substitute a test-server
 // transport without re-implementing construction.
 type RetryTransport struct {
-	// Base is the underlying transport. Defaults to http.DefaultTransport.
+	// Source supplies current authorization and may refresh a rejected OAuth token.
+	Source func(context.Context, config.APIToken) (config.APIToken, error)
+	// Base is the underlying transport, set by NewClient.
 	Base       http.RoundTripper
 	token      config.APIToken
 	userAgent  string
@@ -37,9 +40,19 @@ type RetryTransport struct {
 // RoundTrip implements http.RoundTripper.
 func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
-	req.Header.Set("Authorization", string(t.token))
+	token := t.token
+	if t.Source != nil {
+		var err error
+		token, err = t.Source(req.Context(), "")
+		if err != nil {
+			return nil, err
+		}
+	}
+	req.Header.Set("Authorization", string(token))
 	req.Header.Set("User-Agent", t.userAgent)
-	req.Header.Set("API-Version", t.apiVersion)
+	if req.Header.Get("API-Version") == "" {
+		req.Header.Set("API-Version", t.apiVersion)
+	}
 	if t.routingKey != "" {
 		req.Header.Set("baggage", "routingKey="+t.routingKey)
 	}
@@ -90,6 +103,25 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		resp, err = t.Base.RoundTrip(req)
 		if err != nil {
 			return nil, fmt.Errorf("http round-trip: %w", err)
+		}
+		if resp.StatusCode == http.StatusUnauthorized && t.Source != nil {
+			next, refreshErr := t.Source(req.Context(), token)
+			if refreshErr != nil {
+				_ = resp.Body.Close()
+				return nil, refreshErr
+			}
+			if next != token {
+				_ = resp.Body.Close()
+				req.Header.Set("Authorization", string(next))
+				if req.GetBody != nil {
+					req.Body, err = req.GetBody()
+					if err != nil {
+						return nil, err
+					}
+				}
+				// A single replay only, including when the new credential is rejected.
+				return t.Base.RoundTrip(req)
+			}
 		}
 		if !shouldRetry(resp.StatusCode) {
 			return resp, nil
