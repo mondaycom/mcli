@@ -21,6 +21,8 @@ import (
 
 // Config holds the parameters needed to construct a Daemon.
 type Config struct {
+	HTTPClient  *http.Client // shared OAuth-aware client, nil retains API-token behavior
+	APIEndpoint string       // configured endpoint; empty uses the test/default endpoint
 	Port        int
 	ConfigDir   string
 	ExternalURL string
@@ -335,14 +337,14 @@ func (d *Daemon) createMondayWebhook(ctx context.Context, boardID, event, url st
 		return "", fmt.Errorf("createMondayWebhook: marshal: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, getMondayAPIURL(), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.apiEndpoint(), bytes.NewReader(body))
 	if err != nil {
 		return "", fmt.Errorf("createMondayWebhook: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", d.cfg.Token)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := d.httpClient().Do(req)
 	if err != nil {
 		return "", fmt.Errorf("createMondayWebhook: request: %w", err)
 	}
@@ -384,14 +386,14 @@ func (d *Daemon) deleteMondayWebhook(ctx context.Context, id string) error {
 		return fmt.Errorf("deleteMondayWebhook: marshal: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, getMondayAPIURL(), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.apiEndpoint(), bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("deleteMondayWebhook: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", d.cfg.Token)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := d.httpClient().Do(req)
 	if err != nil {
 		return fmt.Errorf("deleteMondayWebhook: request: %w", err)
 	}
@@ -414,4 +416,17 @@ func (d *Daemon) deleteMondayWebhook(ctx context.Context, id string) error {
 		return fmt.Errorf("deleteMondayWebhook: API error: %s", result.Errors[0].Message)
 	}
 	return nil
+}
+
+func (d *Daemon) httpClient() *http.Client {
+	if d.cfg.HTTPClient != nil {
+		return d.cfg.HTTPClient
+	}
+	return http.DefaultClient
+}
+func (d *Daemon) apiEndpoint() string {
+	if d.cfg.APIEndpoint != "" {
+		return d.cfg.APIEndpoint
+	}
+	return getMondayAPIURL()
 }

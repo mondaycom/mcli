@@ -13,7 +13,6 @@ import (
 	"github.com/mondaycom/mcli/internal/config"
 	"github.com/mondaycom/mcli/internal/daemon"
 	"github.com/mondaycom/mcli/internal/errs"
-	"github.com/mondaycom/mcli/internal/secrets"
 )
 
 // newDaemonCmd returns the 'mcli daemon' parent command.
@@ -46,20 +45,15 @@ func newDaemonStartCmd() *cobra.Command {
 				return errs.Usage("detach mode not yet supported")
 			}
 
-			// Resolve API token so the daemon can make monday.com API calls.
-			token, err := resolveToken()
+			settings, err := config.Load(resolveConfigPath())
 			if err != nil {
-				// Token resolution failure is non-fatal for daemon start; the
-				// daemon will return errors when webhook operations are attempted.
-				token = ""
+				return errs.Internal("load config: %v", err)
 			}
-
-			cfg := daemon.Config{
-				Port:        port,
-				ConfigDir:   resolveConfigDir(),
-				ExternalURL: url,
-				Token:       token,
+			client, authErr := authenticatedHTTPClient(settings)
+			if authErr != nil {
+				return authErr
 			}
+			cfg := daemon.Config{Port: port, ConfigDir: resolveConfigDir(), ExternalURL: url, HTTPClient: client, APIEndpoint: config.ResolveEndpoint(settings)}
 			d := daemon.New(cfg)
 
 			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -84,31 +78,6 @@ func newDaemonStartCmd() *cobra.Command {
 	cmd.Flags().StringVar(&url, "url", "", "external URL to register webhooks (skips tunnel setup)")
 
 	return cmd
-}
-
-// resolveToken loads the monday.com API token from config/secrets using the
-// same mechanism as newQueryHTTPClient.
-func resolveToken() (string, error) {
-	cfgPath := resolveConfigPath()
-	cfg, err := config.Load(cfgPath)
-	if err != nil {
-		return "", errs.Internal("load config: %v", err)
-	}
-
-	var store config.Store
-	if cfg.SecretStore != "" {
-		st, openErr := secrets.Open(cfg.SecretStore, resolveConfigDir())
-		if openErr != nil {
-			return "", openErr
-		}
-		store = st
-	}
-
-	token, err := config.ResolveToken(cfg, globals.Token, store)
-	if err != nil {
-		return "", err
-	}
-	return string(token), nil
 }
 
 // newDaemonStopCmd returns the 'mcli daemon stop' command.

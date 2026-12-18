@@ -3,6 +3,7 @@ package graphql
 import (
 	"context"
 	"math"
+	"net/http"
 	"time"
 
 	gqlclient "github.com/Khan/genqlient/graphql"
@@ -44,10 +45,12 @@ func WithRoutingKey(v string) Option {
 	}
 }
 
-// Client is a typed GraphQL client for the monday.com API.
-// It wraps an authenticated httpx.Client and a genqlient graphql.Client,
-// adding error normalisation and complexity-budget retry on top.
+// WithHTTPClient supplies shared authentication and refresh behavior.
+func WithHTTPClient(client *http.Client) Option { return func(c *Client) { c.httpClient = client } }
+
+// Client wraps authenticated HTTP with error normalisation and complexity retries.
 type Client struct {
+	httpClient *http.Client
 	endpoint   string
 	apiVersion string
 	routingKey string
@@ -66,7 +69,10 @@ func New(token config.APIToken, version string, opts ...Option) *Client {
 		o(c)
 	}
 
-	httpClient := httpx.NewClient(token, version, c.apiVersion, c.routingKey)
+	httpClient := c.httpClient
+	if httpClient == nil {
+		httpClient = httpx.NewClient(token, version, c.apiVersion, c.routingKey)
+	}
 	c.inner = gqlclient.NewClient(c.endpoint, httpClient)
 	return c
 }

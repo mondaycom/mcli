@@ -65,9 +65,18 @@ func (s *fileStore) Put(token config.APIToken) error {
 		return fmt.Errorf("create config dir %s: %w", dir, err)
 	}
 
-	tmp := s.credPath() + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
-		return fmt.Errorf("write credentials.age.tmp: %w", err)
+	f, err := os.CreateTemp(dir, ".credentials-*")
+	if err != nil {
+		return fmt.Errorf("create encrypted credentials: %w", err)
+	}
+	tmp := f.Name()
+	defer func() { _ = os.Remove(tmp) }()
+	if _, err := f.Write(buf.Bytes()); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("write encrypted credentials: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return err
 	}
 	if err := os.Rename(tmp, s.credPath()); err != nil {
 		_ = os.Remove(tmp)

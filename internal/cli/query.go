@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,8 +16,6 @@ import (
 
 	"github.com/mondaycom/mcli/internal/config"
 	"github.com/mondaycom/mcli/internal/errs"
-	"github.com/mondaycom/mcli/internal/httpx"
-	"github.com/mondaycom/mcli/internal/secrets"
 )
 
 // mondayAPIEndpoint is a test seam; nil means use config.ResolveEndpoint at call time.
@@ -39,16 +38,7 @@ func newQueryHTTPClient() (*http.Client, string, error) {
 		return nil, "", errs.Internal("load config: %v", err)
 	}
 
-	var store config.Store
-	if cfg.SecretStore != "" {
-		st, openErr := secrets.Open(cfg.SecretStore, resolveConfigDir())
-		if openErr != nil {
-			return nil, "", openErr
-		}
-		store = st
-	}
-
-	token, err := config.ResolveToken(cfg, globals.Token, store)
+	client, err := authenticatedHTTPClient(cfg)
 	if err != nil {
 		return nil, "", err
 	}
@@ -57,7 +47,6 @@ func newQueryHTTPClient() (*http.Client, string, error) {
 	if endpoint == "" {
 		endpoint = config.ResolveEndpoint(cfg)
 	}
-	client := httpx.NewClient(token, version, config.ResolveAPIVersion(cfg), config.ResolveRoutingKey(cfg))
 	return client, endpoint, nil
 }
 
@@ -211,6 +200,9 @@ func executeRawQuery(cmd *cobra.Command, queryStr string, vars map[string]any) e
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		if typed, ok := errors.AsType[*errs.Error](err); ok {
+			return typed
+		}
 		return errs.API("execute query: %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()

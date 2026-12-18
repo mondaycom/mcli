@@ -28,7 +28,10 @@ sha256sum -c checksums.txt
 ## Quick Start
 
 ```sh
-# Authenticate (one-time, stores in OS keychain)
+# Authenticate with your own OAuth app (one-time, stores in OS keychain)
+your-secret-command | mcli auth login --client-id YOUR_CLIENT_ID --secret-stdin
+
+# Or authenticate with a personal API token
 mcli auth login --token <your-monday-api-token>
 
 # Verify
@@ -75,6 +78,60 @@ mcli query 'query { me { id name } }'
 - **Escape hatch** — `mcli query` / `mcli mutation` give raw GraphQL access for anything not covered by structured commands.
 
 ## Authentication
+
+### Browser login with your own app
+
+Create an internal app in Monday's Developer Center and configure OAuth 2.1,
+permission scopes, and a localhost redirect. mcli bundles no client ID or secret.
+Supply your client ID as a flag and pipe the secret from your secret manager:
+
+```sh
+your-secret-command | mcli auth login --client-id YOUR_CLIENT_ID --secret-stdin
+mcli me
+mcli board list
+```
+
+The secret is read only when `--secret-stdin` is supplied. It is never accepted as
+a command-line argument or saved in ordinary configuration. App credentials,
+access tokens, and refresh tokens are stored together in the OS keychain by
+default. Use `--store file` with `MCLI_PASSPHRASE` for the age-encrypted backend.
+Subsequent `mcli auth login` commands reuse the stored app identity and secret.
+Changing the client ID requires passing its secret again through stdin.
+
+The listener binds only to loopback, using port `0` to ask the OS for an available
+port. The actual assigned port is sent to Monday in
+`http://localhost:<port>/oauth/callback`. Monday documents exact redirect matching;
+if it rejects dynamic ports, register `http://localhost:8765/oauth/callback` and
+run login with `--callback-port 8765`. mcli never silently switches ports.
+Plain HTTP localhost callbacks are documented by Monday for development.
+
+Login uses S256 PKCE, state and issuer validation, and a five-minute timeout.
+`--no-browser` prints the URL for manual opening. Browser launch failure also
+leaves the URL available. `--no-input` rejects browser login. A denied or failed
+login preserves existing credentials.
+
+Configure only the app scopes you need. mcli requests the scopes configured on
+your app. `me` requires `me:read`; board discovery
+needs `boards:read`. Common work-tracking writes need `boards:write` and
+`updates:write`; reading updates needs `updates:read`. Other commands may require
+additional scopes listed in Monday's API reference. Account policy may require
+an admin to install or approve the app before users can authorize it.
+
+OAuth tokens refresh noninteractively within 60 seconds of expiry. Refreshes are
+coordinated across CLI and daemon processes; rotated tokens are persisted before
+use. A request receiving HTTP 401 refreshes and replays once. Transport failures
+are not replayed by the OAuth flow. Expired or revoked authorizations require
+`mcli auth login` again. `auth status` reports the stored method and OAuth expiry
+without contacting Monday or printing secrets. `auth logout` deletes local app
+credentials and tokens; it does not revoke them at Monday.
+
+Existing raw API-token credentials remain readable. New credentials use a
+versioned encrypted record; older mcli releases cannot read that new format.
+Runtime `--token` and `MONDAY_API_TOKEN` overrides bypass stored credentials and
+OAuth refresh entirely.
+
+References: [Monday OAuth configuration](https://developer.monday.com/apps/docs/oauth)
+and [OAuth 2.1 flow](https://developer.monday.com/apps/docs/oauth-2-1).
 
 Token resolution (first match wins):
 
