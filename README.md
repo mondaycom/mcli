@@ -111,8 +111,8 @@ leaves the URL available. `--no-input` rejects browser login. A denied or failed
 login preserves existing credentials.
 
 Configure only the app scopes you need. mcli requests the scopes configured on
-your app. `me` requires `me:read`; board discovery
-needs `boards:read`. Common work-tracking writes need `boards:write` and
+your app. `mcli me` requires `me:read` and `teams:read` because its query includes
+team membership; board discovery needs `boards:read`. Common work-tracking writes need `boards:write` and
 `updates:write`; reading updates needs `updates:read`. Other commands may require
 additional scopes listed in Monday's API reference. Account policy may require
 an admin to install or approve the app before users can authorize it.
